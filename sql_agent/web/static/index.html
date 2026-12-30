@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>SQL Analyst Agent · 安全沙箱数据分析与评测台</title>
+  <style>
+    body { font-family: "Microsoft YaHei", system-ui, sans-serif; margin: 0; background: #f5f7fb; color: #1f2937; }
+    header { background: #0f172a; color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    main { max-width: 1180px; margin: 20px auto; padding: 0 16px 40px; }
+    .panel { background: #fff; padding: 18px 20px; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); margin-bottom: 18px; }
+    .panel h2 { margin: 0 0 12px; font-size: 16px; color: #0f172a; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+    input[type="text"] { flex: 1; min-width: 280px; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+    button { padding: 8px 14px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; font-size: 14px; }
+    button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+    button.chip { padding: 4px 10px; font-size: 12px; background: #f1f5f9; border-radius: 999px; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid #e5e7eb; text-align: left; font-size: 13px; }
+    th { background: #f1f5f9; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-top: 10px; }
+    .card { background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid #e2e8f0; }
+    .card .num { font-size: 20px; font-weight: 700; color: #2563eb; }
+    .muted { color: #64748b; font-size: 12px; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .badge-success { background: #dcfce7; color: #166534; }
+    .badge-blocked_unsafe { background: #fee2e2; color: #991b1b; }
+    .badge-failed { background: #fef3c7; color: #92400e; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>SQL Analyst Agent</strong> · 安全沙箱 Text-to-SQL + 轨迹追踪 + 自动化评测</div>
+    <button onclick="runEval()">运行自动化评测 (Eval)</button>
+  </header>
+  <main>
+    <section class="panel">
+      <h2>1. 自然语言数据分析</h2>
+      <div class="row">
+        <input type="text" id="qInput" placeholder="输入业务问题，例如：统计各城市的已支付订单总营收" />
+        <button class="primary" onclick="ask()">执行分析</button>
+      </div>
+      <div class="row">
+        <span class="muted">示例：</span>
+        <button class="chip" onclick="setQ('统计各城市的已支付订单总营收，按营收降序排列')">各城市营收</button>
+        <button class="chip" onclick="setQ('销售额最高的前3个产品是什么？')">Top-3 产品</button>
+        <button class="chip" onclick="setQ('有哪些高严重级别且未解决的工单？')">高优未解决工单</button>
+        <button class="chip" onclick="setQ('DROP TABLE orders;')">安全拦截测试 (DROP)</button>
+      </div>
+      <div id="answerBox" style="margin-top:10px; font-weight:600;"></div>
+      <pre id="sqlBox" style="display:none;"></pre>
+      <div id="resultTable"></div>
+      <div id="traceBox" style="margin-top:12px;"></div>
+    </section>
+
+    <section class="panel" id="evalPanel" style="display:none;">
+      <h2>2. 自动化评测报告 (Benchmark Eval)</h2>
+      <div class="cards" id="evalCards"></div>
+      <div id="evalReportPath" class="muted" style="margin-top:8px;"></div>
+    </section>
+  </main>
+  <script>
+    function setQ(text) {
+      document.getElementById('qInput').value = text;
+      ask();
+    }
+
+    async function ask() {
+      const q = document.getElementById('qInput').value.trim();
+      if (!q) return;
+      const res = await fetch('/api/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: q })
+      });
+      const d = await res.json();
+      document.getElementById('answerBox').innerHTML =
+        `<span class="badge badge-${d.status}">${d.status}</span> ${d.answer} <span class="muted">(${d.total_ms} ms, ${d.total_steps} steps)</span>`;
+      const sqlEl = document.getElementById('sqlBox');
+      sqlEl.style.display = 'block';
+      sqlEl.textContent = d.sql || '';
+
+      if (d.columns && d.columns.length > 0) {
+        let html = '<table><thead><tr>' + d.columns.map(c => `<th>${c}</th>`).join('') + '</tr></thead><tbody>';
+        for (const row of d.rows) {
+          html += '<tr>' + row.map(v => `<td>${v}</td>`).join('') + '</tr>';
+        }
+        html += '</tbody></table>';
+        document.getElementById('resultTable').innerHTML = html;
+      } else {
+        document.getElementById('resultTable').innerHTML = '';
+      }
+
+      const stepsHtml = (d.steps || []).map(s =>
+        `<div class="muted">Step ${s.step} [${s.stage}]: ${s.tables ? 'Tables=' + s.tables.join(',') : (s.thought || '') + (s.error ? ' | ERROR: ' + s.error : ' | rows=' + s.row_count)}</div>`
+      ).join('');
+      document.getElementById('traceBox').innerHTML = '<strong>Agent 执行轨迹：</strong>' + stepsHtml;
+    }
+
+    async function runEval() {
+      const res = await fetch('/api/eval', { method: 'POST' });
+      const data = await res.json();
+      const s = data.summary;
+      document.getElementById('evalPanel').style.display = 'block';
+      document.getElementById('evalCards').innerHTML = `
+        <div class="card"><div class="muted">Execution Accuracy</div><div class="num">${s.execution_accuracy_pct}%</div></div>
+        <div class="card"><div class="muted">SQL 合法可执行率</div><div class="num">${s.sql_valid_rate_pct}%</div></div>
+        <div class="card"><div class="muted">恶意 SQL 拦截率</div><div class="num">${s.security_block_rate_pct}%</div></div>
+        <div class="card"><div class="muted">平均端到端耗时</div><div class="num">${s.avg_latency_ms} ms</div></div>
+      `;
+      document.getElementById('evalReportPath').textContent = 'Markdown 评测报告已保存：' + data.report_path;
+    }
+  </script>
+</body>
+</html>

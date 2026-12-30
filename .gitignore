@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+data/
+reports/
+.sql_agent/
+config/llm.yaml
+.DS_Store
+Thumbs.db

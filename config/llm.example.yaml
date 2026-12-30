@@ -1,0 +1,7 @@
+# 复制本文件为 config/llm.yaml 并填入真实 API Key 即可开启大模型 Text-to-SQL 与自动修复
+# 未配置或 enabled: false 时，系统自动使用内置离线启发式规划器，支持零 Key 体验与全套评测
+enabled: false
+base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+api_key: ""
+model: "qwen-plus"
+timeout: 30
